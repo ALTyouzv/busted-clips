@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' file: data:; media-src 'self' file:">
+<title>Busted — Clip</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  /* Clip page: watch and edit in one place. Video + timeline on the left, one inspector panel on the right. */
+  :root { --slow: var(--edited); }
+  .wrap { padding: 16px 24px 28px; display: flex; flex-direction: column; gap: 14px; min-height: 100vh; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+  .back { background: transparent; border-color: transparent; color: var(--text2); font-weight: 400; padding: 0 10px 0 6px; }
+  .back:hover { color: var(--text); background: var(--hover); }
+  header .grow { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; }
+  header h1 { margin: 0; font-size: 20px; line-height: 26px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { font-size: 12px; color: var(--muted); }
+  .clip { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: start; }
+  .stage { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+  .screen { position: relative; background: #000; border-radius: var(--r-panel); border: 1px solid var(--line); overflow: hidden; aspect-ratio: 16/9; max-height: calc(100vh - 290px); min-height: 200px; display: flex; align-items: center; justify-content: center; }
+  .screen video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .cap { position: absolute; left: 0; right: 0; text-align: center; color: #fff; font-weight: 800; font-family: Arial, "Segoe UI", sans-serif; pointer-events: none;
+         text-shadow: 0 0 3px #000, 0 0 3px #000, 2px 2px 3px #000, -2px -2px 3px #000, 2px -2px 3px #000, -2px 2px 3px #000; padding: 0 4%; }
+  .slowtag { position: absolute; top: 12px; left: 12px; background: var(--slow); color: var(--accent-ink); border-radius: var(--r-xs); padding: 1px 8px; font-weight: 600; font-size: 12px; line-height: 18px; letter-spacing: .03em; display: none; }
+  /* 9:16 frame: everything outside it is dimmed; drag it or use the arrow keys */
+  /* Outside the frame: fine solid stripes. See-through layers and masks don't show over video on
+     Windows (it's drawn on its own layer), but solid pixels do, and the gaps keep the picture visible. */
+  .shade { position: absolute; pointer-events: none; background: repeating-linear-gradient(135deg, #0E0F11 0 3px, transparent 3px 5px); }
+  .crop { position: absolute; top: 0; bottom: 0; outline: 1.5px solid rgba(255,255,255,.75); outline-offset: -1.5px; cursor: ew-resize; touch-action: none; }
+  .crop span { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); font-size: 12px; font-weight: 600; line-height: 18px; padding: 0 6px; border-radius: var(--r-xs); background: rgba(14,15,17,.86); white-space: nowrap; pointer-events: none; }
+  .crop:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  /* player controls float over the video (the one place glass is used) */
+  .ctl { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 6px; padding: 4px 12px 4px 4px; border-radius: var(--r-panel); background: rgba(14,15,17,.72); backdrop-filter: blur(14px) saturate(140%); border: 1px solid rgba(255,255,255,.08); }
+  .ctl button { min-height: 32px; width: 36px; padding: 0; background: transparent; border-color: transparent; }
+  .ctl button:hover { background: rgba(255,255,255,.08); }
+  .ctl .t { margin-left: auto; font-size: 12px; color: var(--text2); }
+
+  .timeline { display: flex; flex-direction: column; gap: 6px; user-select: none; }
+  .ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+  .lane { position: relative; height: 44px; background: repeating-linear-gradient(90deg, var(--raised) 0 calc(8.333% - 2px), var(--bg) calc(8.333% - 2px) 8.333%); border-radius: var(--r-thumb); cursor: pointer; touch-action: none; }
+  .sel { position: absolute; top: 0; bottom: 0; background: rgba(240,135,74,.12); border: 2px solid var(--accent); border-radius: var(--r-thumb); }
+  .slow { position: absolute; top: 8px; bottom: 8px; background: repeating-linear-gradient(45deg, rgba(127,167,245,.6) 0 5px, rgba(127,167,245,.22) 5px 10px); border-radius: var(--r-xs); pointer-events: none; }
+  .h { position: absolute; top: -4px; bottom: -4px; width: 14px; margin-left: -7px; background: var(--accent); border-radius: 5px; cursor: ew-resize; display: flex; align-items: center; justify-content: center; }
+  .h::after { content: ''; width: 2px; height: 18px; background: var(--accent-ink); border-radius: 1px; }
+  .ph { position: absolute; top: -8px; bottom: -8px; width: 2px; margin-left: -1px; background: var(--text); pointer-events: none; }
+  .ph::before { content: ''; position: absolute; top: -2px; left: -5px; border: 6px solid transparent; border-top-color: var(--text); }
+  .trimrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px; }
+  .trimrow label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  .trimrow input { width: 110px; font-family: var(--font-mono); font-size: 13px; min-height: 32px; }
+  .trimrow .len { font-size: 13px; color: var(--text2); padding-bottom: 6px; }
+  .trimrow .len b { color: var(--text); }
+  .trimrow .grow { flex: 1; }
+  .trimrow button { min-height: 32px; font-size: 13px; }
+  .keys { font-size: 12px; color: var(--muted); }
+
+  /* inspector: one panel split by hairlines */
+  aside { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-panel); }
+  aside > section, aside > details { padding: 14px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+  aside > :last-child { border-bottom: 0; }
+  aside summary, .eyebrow { font-size: 11px; line-height: 14px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  aside summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+  aside summary::-webkit-details-marker { display: none; }
+  aside summary::after { content: ''; width: 7px; height: 7px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg); margin-right: 3px; }
+  aside details[open] summary::after { transform: rotate(-135deg); }
+  aside summary .on { color: var(--text2); text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: auto; margin-right: 10px; }
+  aside .hint { font-size: 12px; line-height: 17px; color: var(--muted); }
+  aside .row > * { flex: 1; }
+  aside .row > .fixed { flex: 0 0 auto; }
+  aside .seg { display: flex; } aside .seg button { flex: 1; }
+  aside input[type=text], aside select { width: 100%; }
+  .trk { display: grid; grid-template-columns: 18px minmax(70px, 1fr) 96px 40px; gap: 10px; align-items: center; min-height: 34px; font-size: 13px; }
+  .trk span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trk .v { font-size: 12px; color: var(--text2); text-align: right; }
+  label.switch { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; cursor: pointer; }
+  .field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
+
+  .fit { display: flex; flex-direction: column; gap: 8px; font-size: 12px; line-height: 17px; color: var(--muted); }
+  .fit.bad { color: var(--warn); }
+  .fit .row button { min-height: 30px; font-size: 12px; }
+  .exp { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+  .bar { height: 6px; background: var(--line2); border-radius: 3px; overflow: hidden; } .bar i { display: block; height: 100%; width: 0; background: var(--text2); transition: width .2s; }
+  .msg { font-size: 13px; color: var(--text2); }
+  .msg b.ok { color: var(--ok); } .msg b.bad { color: var(--red); } .msg b.off { color: var(--text); }
+  .exp .row button { min-height: 32px; font-size: 13px; }
+  .dragme { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border: 1px dashed var(--line3); border-radius: var(--r-panel); cursor: grab; background: var(--raised); font-size: 13px; }
+  .dragme .sub { color: var(--muted2); }
+  .err { color: var(--red); }
+  .wait { opacity: .7; }
+
+  @media (max-width: 900px) { .clip { grid-template-columns: minmax(0, 1fr); } .screen { max-height: none; } }
+  @media (max-width: 560px) { .wrap { padding: 12px 14px 20px; } .keys { display: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <button class="back" id="backBtn" title="Back to the library"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>Library</button>
+    <div class="grow">
+      <h1 id="title">Loading…</h1>
+      <span class="sub" id="subtitle"></span>
+    </div>
+    <button id="folderBtn" class="ghost">Show in folder</button>
+  </header>
+
+  <div class="clip">
+    <div class="stage">
+      <div class="screen" id="screen">
+        <video id="v" preload="auto"></video>
+        <div class="shade" id="shadeL" hidden></div><div class="shade" id="shadeR" hidden></div><div class="shade" id="shadeT" hidden></div><div class="shade" id="shadeB" hidden></div>
+        <div class="crop" id="crop" role="slider" tabindex="0" aria-label="Vertical crop position" aria-valuemin="0" aria-valuemax="100" hidden><span>9:16 · drag or ← →</span></div>
+        <div class="cap" id="capPreview"></div>
+        <div class="slowtag" id="slowTag">SLOW-MO</div>
+        <div class="ctl">
+          <button id="play" aria-label="Play"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" id="playIcon"><path d="M8 5v14l11-7z"></path></svg></button>
+          <button id="back5" aria-label="Back 5 seconds" title="Back 5 s"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 17 6 12l5-5M18 17l-5-5 5-5"></path></svg></button>
+          <button id="fwd5" aria-label="Forward 5 seconds" title="Forward 5 s"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m13 17 5-5-5-5M6 17l5-5-5-5"></path></svg></button>
+          <span class="t" id="time">0:00 / 0:00</span>
+        </div>
+      </div>
+
+      <section class="timeline" aria-label="Timeline">
+        <div class="ticks" id="ticks"></div>
+        <div class="lane" id="lane">
+          <div class="slow" id="slowBox" hidden></div>
+          <div class="sel" id="sel"></div>
+          <div class="h" id="hIn" role="slider" aria-label="Start" tabindex="0"></div>
+          <div class="h" id="hOut" role="slider" aria-label="End" tabindex="0"></div>
+          <div class="ph" id="ph"></div>
+        </div>
+      </section>
+      <div class="trimrow">
+        <label>Start<input type="text" id="inTime" spellcheck="false" aria-label="Start time"></label>
+        <label>End<input type="text" id="outTime" spellcheck="false" aria-label="End time"></label>
+        <span class="len" id="trimInfo"></span>
+        <span class="grow"></span>
+        <button id="setIn">Start here <kbd>I</kbd></button>
+        <button id="setOut">End here <kbd>O</kbd></button>
+      </div>
+      <div class="keys"><kbd>Space</kbd> play · <kbd>←</kbd><kbd>→</kbd> move 1 s · <kbd>I</kbd>/<kbd>O</kbd> start/end · drag the orange handles to trim</div>
+    </div>
+
+    <aside>
+      <section>
+        <span class="eyebrow">Sound</span>
+        <div id="trackList"></div>
+        <div class="hint" id="soundHint"></div>
+      </section>
+
+      <details id="shapeBox">
+        <summary>Shape<span class="on" id="shapeOn"></span></summary>
+        <label class="switch">Vertical 9:16 (TikTok, Shorts)<input type="checkbox" id="vert"></label>
+        <div class="hint">Move the frame on the video by dragging it, or with the arrow keys.</div>
+      </details>
+
+      <details id="slowBoxD">
+        <summary>Slow-mo<span class="on" id="slowOn"></span></summary>
+        <div class="row">
+          <button id="slowFrom">Slow from here</button>
+          <button id="slowTo">Until here</button>
+        </div>
+        <div class="row">
+          <div class="seg" id="speedSeg">
+            <button data-s="0.5" class="on">½ speed</button>
+            <button data-s="0.25">¼ speed</button>
+          </div>
+          <button id="slowClear" class="fixed ghost">Remove</button>
+        </div>
+        <div class="hint" id="slowInfo">No slow-mo part yet.</div>
+      </details>
+
+      <details id="textBox">
+        <summary>Text<span class="on" id="textOn"></span></summary>
+        <input type="text" id="capText" maxlength="80" placeholder="e.g. CLUTCH 1v3" aria-label="Text on the video">
+        <div class="row">
+          <div class="seg" id="posSeg"><button data-p="top">Top</button><button data-p="bottom" class="on">Bottom</button></div>
+          <div class="seg" id="sizeSeg"><button data-z="s">S</button><button data-z="m" class="on">M</button><button data-z="l">L</button></div>
+        </div>
+      </details>
+
+      <section>
+        <span class="eyebrow">Save as</span>
+        <label class="field">Name<input type="text" id="outName" aria-label="Name for the edited video"></label>
+        <label class="field">Size
+          <select id="sizeSel" aria-label="File size">
+            <option value="0">Full quality</option>
+            <option value="10">Max 10 MB (Discord)</option>
+            <option value="25">Max 25 MB</option>
+            <option value="50">Max 50 MB</option>
+            <option value="100">Max 100 MB</option>
+          </select>
+        </label>
+        <div class="fit" id="fit" aria-live="polite" hidden>
+          <span id="fitMsg"></span>
+          <div class="row" id="fitActs"><button id="fitTrim" class="fixed"></button><button id="fitBigger" class="fixed"></button></div>
+        </div>
+        <button class="primary" id="exportBtn" disabled>Done</button>
+        <div class="exp" id="exp" aria-live="polite" hidden>
+          <div class="bar" id="expBarBox"><i id="expBar"></i></div>
+          <div class="msg" id="expMsg"></div>
+          <div class="row" id="expCancelRow"><button id="expCancel" class="fixed">Stop export</button></div>
+          <div class="dragme" id="expDrag" draggable="true" hidden><div><b>Drag into Discord</b><br><span class="sub">to send your edit</span></div></div>
+          <div class="row" id="expBtns" hidden>
+            <button id="expPlay">Play</button>
+            <button id="expShow">Show in folder</button>
+          </div>
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<script src="limits.js"></script>
+<script src="editor.js"></script>
+</body>
+</html>

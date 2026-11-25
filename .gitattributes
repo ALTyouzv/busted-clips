@@ -1,0 +1,3 @@
+# Scripts run by bash/node directly must keep Unix line endings, also on a Windows checkout.
+*.sh text eol=lf
+tests/fake-sound-helper.js text eol=lf

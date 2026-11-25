@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<title>Recording</title>
+<style>
+  html, body { margin:0; background:transparent; overflow:hidden; font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+  .b { margin:6px; height:40px; box-sizing:border-box; padding:0 14px; display:inline-flex; align-items:center; gap:10px;
+       background:rgba(21,22,25,.94); border:1px solid #2B2D33; border-radius:20px; color:#EDEEF0; font-weight:600; font-size:14px; }
+  .d { width:10px; height:10px; border-radius:5px; background:#EF5A5F; }
+  .t { font-variant-numeric: tabular-nums; }
+  body.interrupted .d { background:#E3B54F; } body.interrupted .b { color:#E3B54F; }
+</style>
+</head>
+<body>
+<div class="b"><span class="d"></span><span id="l">REC</span> <span class="t" id="t">0:00</span></div>
+<script src="rec.js"></script>
+</body>
+</html>

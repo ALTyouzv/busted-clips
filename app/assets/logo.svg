@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs><mask id="m"><rect width="256" height="256" fill="#fff"/>
+    <rect x="110" y="92" width="36" height="20" rx="9" fill="#000"/>
+    <rect x="110" y="132" width="42" height="32" rx="12" fill="#000"/></mask></defs>
+  <rect width="256" height="256" rx="56" fill="#111315"/>
+  <path mask="url(#m)" fill="#FF9147" d="M88 72 H136 C158 72 170 84 170 100 C170 110 165 117 156 121 C168 125 176 135 176 150 C176 171 162 184 138 184 H88 Z"/>
+  <path d="M50 108 V50 H108 M206 148 V206 H148" fill="none" stroke="#FF9147" stroke-width="16" stroke-linejoin="miter"/>
+</svg>

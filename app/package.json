@@ -1,0 +1,8 @@
+{
+  "name": "busted",
+  "productName": "Busted",
+  "version": "1.4.0",
+  "description": "Save the last few minutes of your game with one shortcut.",
+  "main": "main.js",
+  "author": "Busted"
+}

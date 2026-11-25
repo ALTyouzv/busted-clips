@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' file: data:; media-src 'self' file:">
+<title>Busted</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  .layout { display: flex; flex-direction: column; min-height: 100%; }
+
+  /* ---------- capture shelf: nav + the one health line + the two actions ---------- */
+  .shelf { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; min-height: 52px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .shelf .logo { width: 24px; height: 24px; flex: none; display: block; }
+  .shelf nav { display: flex; gap: 2px; }
+  nav a { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; border-radius: var(--r-ctl); color: var(--text2); text-decoration: none; cursor: pointer; }
+  nav a:hover { background: var(--hover); color: var(--text); }
+  nav a.on { background: var(--raised); color: var(--text); font-weight: 600; }
+  nav a .count { font-size: 12px; color: var(--muted); font-weight: 400; }
+  nav a.on .count { color: var(--muted2); }
+  nav a .count.warn { color: var(--warn); font-weight: 600; }
+  .shelf .shacts { display: flex; gap: 8px; margin-left: auto; }
+  .recbtn i { width: 8px; height: 8px; border-radius: 4px; background: var(--red); display: inline-block; }
+  .recbtn.live { background: var(--red); border-color: var(--red); color: #1A0D0E; }
+  .recbtn.live i { background: #1A0D0E; }
+  .recbtn.live kbd { color: #1A0D0E; background: rgba(0,0,0,.14); }
+  .spin { width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: rot .8s linear infinite; display: inline-block; vertical-align: -2px; }
+  @keyframes rot { to { transform: rotate(360deg) } }
+
+  /* one quiet line: can I save, and how much */
+  .health { flex: 1 1 280px; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 28px; padding-left: 14px; border-left: 1px solid var(--line2); font-size: 13px; color: var(--text2); }
+  .health b { color: var(--text); font-weight: 600; }
+  .health .problem { color: var(--warn); }
+  .health .linkbtn { color: var(--text2); min-height: 24px; }
+  .lvls { display: inline-flex; align-items: center; gap: 6px; margin-left: 2px; }
+  .lvl { display: inline-flex; align-items: center; padding: 6px 0; }
+  .lvl .lv { width: 22px; height: 3px; border-radius: 2px; background: var(--line2); overflow: hidden; } .lvl .lv i { display: block; height: 100%; width: 0; transition: width .12s linear; }
+  .lvl.off { opacity: .5; } .lvl.bad .lv { background: var(--warn-line); box-shadow: 0 0 0 1px var(--warn); }
+  .health .sp { flex: 1; }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* ---------- main column ---------- */
+  main { flex: 1; min-width: 0; padding: 18px 28px 40px; display: flex; flex-direction: column; gap: 14px; }
+  header.top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+  header.top h1 { margin: 0 4px 0 0; font-size: 24px; line-height: 30px; font-weight: 600; }
+  .search { display: flex; align-items: center; gap: 8px; flex: 1 1 200px; max-width: 380px; padding: 0 10px; min-height: 36px; border-radius: var(--r-ctl); background: var(--bg); border: 1px solid var(--edge); color: var(--muted); }
+  .search input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: var(--text); font: inherit; min-height: 34px; padding: 0; }
+  .search:focus-within { border-color: var(--focus); }
+  .grow { flex: 1; }
+  /* disk use, quiet, opens the videos folder */
+  .foot { display: inline-flex; align-items: center; gap: 10px; background: transparent; border: 0; min-height: 32px; padding: 0 8px; font-size: 12px; font-weight: 400; color: var(--muted); }
+  .foot:hover { background: var(--hover); }
+  .foot b { color: var(--text2); font-weight: 600; }
+  .foot .bar { width: 64px; height: 3px; border-radius: 2px; background: var(--line2); overflow: hidden; flex: none; } .foot .bar i { display: block; height: 100%; background: var(--text2); width: 0; }
+  .foot.low .bar i { background: var(--warn); } .foot.low #footFree { color: var(--warn); }
+  .foot.full .bar i { background: var(--red); } .foot.full #footFree { color: var(--red); }
+
+  /* one banner, only when something needs you */
+  .banner { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: var(--r-panel); background: var(--warn-bg); border: 1px solid var(--warn-line); flex-wrap: wrap; }
+  .banner.bad { background: var(--red-bg); border-color: var(--red-line); }
+  .banner .bi { width: 20px; height: 20px; border-radius: 10px; flex: none; display: inline-flex; align-items: center; justify-content: center; font-weight: 600; font-size: 13px; background: var(--warn); color: var(--accent-ink); margin-top: 1px; }
+  .banner.bad .bi { background: var(--red); }
+  .banner .bt { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .banner .bt b { font-size: 14px; color: var(--text); }
+  .banner .bt span { font-size: 13px; color: var(--text2); }
+  .banner .ba { display: flex; gap: 8px; flex-wrap: wrap; }
+  .banner .ba button { min-height: 32px; font-size: 13px; }
+  .banner pre { flex-basis: 100%; margin: 4px 0 0; }
+
+  /* ---------- library ---------- */
+  .libbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+  .tabs { display: flex; gap: 2px; }
+  .tabs button { border: 0; background: transparent; border-radius: 0; min-height: 38px; padding: 0 12px; font-weight: 500; color: var(--text2); position: relative; }
+  .tabs button:hover { background: transparent; color: var(--text); }
+  .tabs button.on { color: var(--text); font-weight: 600; }
+  .tabs button.on::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--text); }
+  .tabs .n { color: var(--muted); font-weight: 400; font-size: 12px; }
+  .lbsp { flex: 1; }
+  .libbar select { min-height: 30px; font-size: 13px; padding: 0 8px; margin-bottom: 4px; max-width: 200px; }
+  .libbar .seg { margin-bottom: 4px; }
+  .libbar .seg button { min-height: 24px; }
+  .starbtn { min-height: 30px; padding: 0 10px; font-size: 13px; font-weight: 500; margin-bottom: 4px; }
+  .starbtn.on { color: var(--star); border-color: var(--star-line); background: var(--star-bg); }
+  .starbtn svg { flex: none; }
+
+  .section { display: flex; flex-direction: column; gap: 10px; }
+  .section h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text2); display: flex; gap: 8px; align-items: baseline; }
+  .section h2 .muted { font-weight: 400; font-size: 12px; }
+  /* picking several videos: a solid bar takes the place of the filter row */
+  .selbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 44px; padding: 4px 6px 4px 14px; border-radius: var(--r-panel); background: var(--raised); border: 1px solid var(--line3); }
+  .selbar b { margin-right: auto; }
+  .selbar button { min-height: 32px; font-size: 13px; }
+  .item > .pick { position: absolute; left: 8px; top: 8px; z-index: 2; opacity: 0; background: rgba(14,15,17,.86); transition: opacity .12s; }
+  .item:hover > .pick, .item:focus-within > .pick, .picking .item > .pick, .item > .pick:checked { opacity: 1; }
+  .item:hover .thumb .tag, .item:focus-within .thumb .tag, .picking .thumb .tag { left: 34px; }
+  /* list view: one row per video, durations and sizes line up */
+  .rows { display: flex; flex-direction: column; }
+  .item.row { display: grid; grid-template-columns: 18px 80px minmax(0, 1fr) auto 76px auto; gap: 14px; align-items: center; min-height: 64px; padding: 8px; border-bottom: 1px solid var(--line); border-radius: 0; }
+  .item.row > .pick { position: static; opacity: 1; }
+  .item.row .thumb { width: 80px; border-radius: 6px; }
+  .item.row .thumb .len, .item.row .thumb .play, .item.row .thumb .tag, .item.row .thumb .star { display: none; }
+  .item.row:hover .thumb img { transform: none; }
+  .item.row.picked { background: var(--raised); }
+  .item.row.picked .meta .sub { color: var(--muted2); }
+  .item.row .meta .sub .m { display: none; }
+  .item.row .cs { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
+  .item.row .cs .tag { position: static; }
+  .item.row .cs .rstar { color: var(--star); display: flex; }
+  .item.row .num { text-align: right; font-size: 12px; line-height: 17px; color: var(--text2); }
+  .item.row .acts { position: relative; top: auto; right: auto; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 18px 16px; }
+  .item { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; border-radius: var(--r-thumb); }
+  .item.fresh .thumb { box-shadow: 0 0 0 2px var(--accent); }
+  .thumb { position: relative; aspect-ratio: 16/9; border-radius: var(--r-thumb); background: var(--raised); overflow: hidden; border: 0; padding: 0; width: 100%; display: block; cursor: pointer; transition: box-shadow .4s; }
+  .thumb:hover { background: var(--raised); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; transition: transform .16s; }
+  .item:hover .thumb img { transform: scale(1.02); }
+  .thumb .tag { position: absolute; left: 8px; top: 8px; }
+  .thumb .len { position: absolute; right: 8px; bottom: 8px; background: rgba(14,15,17,.86); border-radius: var(--r-xs); padding: 0 6px; line-height: 18px; font-size: 12px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+  .thumb .play { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px; border-radius: 20px; background: rgba(244,246,248,.92); color: var(--accent-ink); display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity .12s; }
+  .item:hover .thumb .play, .thumb:focus-visible .play { opacity: 1; }
+  .thumb .star { position: absolute; left: 8px; bottom: 8px; color: var(--star); filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); display: flex; }
+  .meta { display: flex; flex-direction: column; gap: 1px; padding: 0 2px; min-width: 0; }
+  .meta .name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta .sub { color: var(--muted); font-size: 12px; }
+  .acts { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; opacity: 0; transition: opacity .12s; }
+  .acts button { background: rgba(21,22,25,.92); backdrop-filter: blur(6px); min-height: 30px; padding: 0 9px; font-size: 12px; border-color: rgba(255,255,255,.08); }
+  .acts .icon { width: 30px; padding: 0; }
+  .item:hover .acts, .item:focus-within .acts, .acts.open { opacity: 1; }
+  .menu { position: absolute; top: 34px; right: 0; z-index: 4; background: var(--raised); border: 1px solid var(--line2); border-radius: var(--r-panel); padding: 4px; display: flex; flex-direction: column; min-width: 180px; box-shadow: var(--shadow-float); }
+  .menu button { justify-content: flex-start; background: transparent; border: 0; min-height: 32px; font-weight: 500; width: 100%; }
+  .menu button:hover { background: var(--hover2); }
+  .menu button.dz { color: var(--red); }
+
+  .empty { text-align: center; color: var(--text2); padding: 56px 20px; border: 1px dashed var(--line2); border-radius: var(--r-panel); display: flex; flex-direction: column; gap: 8px; align-items: center; }
+  .empty b { color: var(--text); font-size: 16px; font-family: var(--font-display); }
+  .keys { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
+  .keys span { background: var(--panel); border: 1px solid var(--line2); border-radius: var(--r-ctl); padding: 7px 12px; color: var(--text2); font-size: 13px; }
+  .hint { font-size: 12px; color: var(--muted); }
+
+  /* ---------- settings ---------- */
+  .cards { display: flex; flex-direction: column; gap: 12px; max-width: 860px; }
+  .cards > .card { scroll-margin-top: calc(var(--shelf-h, 60px) + 12px); }
+  .scard { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+  .scard h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  /* Settings: 4 pages; each page is flat rows split by hairlines, the control on the right */
+  .settings { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 0 32px; align-items: start; max-width: 1060px; }
+  .subnav { display: flex; flex-direction: column; gap: 2px; position: sticky; top: calc(var(--shelf-h, 0px) + 18px); }
+  .subnav button { justify-content: space-between; min-height: 34px; padding: 0 10px; background: transparent; border: 0; font-weight: 400; color: var(--text2); }
+  .subnav button:hover { background: var(--hover); color: var(--text); }
+  .subnav button.on { background: var(--raised); color: var(--text); font-weight: 600; }
+  .subnav .count { font-size: 12px; font-weight: 600; color: var(--warn); }
+  .settings .cards { max-width: 820px; gap: 40px; }
+  .settings .scard { background: none; border: 0; border-radius: 0; padding: 0; gap: 0; }
+  .settings .scard h2 { font-size: 20px; line-height: 26px; }
+  .settings .scard > h2 { padding-bottom: 6px; }
+  .settings .scard > :not(h2) { padding-block: 14px; }
+  .settings .scard > :not(h2) + :is(.srow, .screenrow, label.switch, details) { border-top: 1px solid var(--line); }
+  .settings .scard > :is(.fieldnote, .hint, .restart, .muted) { padding-top: 0; }
+  .settings .scard > :empty { padding: 0; }
+  .settings #tracks > .track { min-height: 0; padding-block: 12px; border-top: 1px solid var(--line); }
+  .srow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .srow[hidden] { display: none; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field > span { color: var(--text2); font-size: 13px; }
+  .pills { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pills button { min-height: 32px; padding: 0 12px; font-size: 13px; font-weight: 500; }
+  .pills button.on { background: var(--sel); border-color: var(--text2); color: var(--text); font-weight: 600; }
+  .screenrow { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+  .shot { width: 240px; aspect-ratio: 16/9; border-radius: var(--r-panel); background: var(--bg); border: 1px solid var(--line2); display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; overflow: hidden; text-align: center; padding: 8px; flex: none; }
+  .shot img { width: 100%; height: 100%; object-fit: cover; }
+  .shot.has { padding: 0; }
+  .capturing { border-style: dashed !important; border-color: var(--text2) !important; }
+  label.switch { display: flex; align-items: center; gap: 10px; cursor: pointer; min-height: 32px; }
+  .track { display: grid; grid-template-columns: 22px minmax(150px, 210px) 1fr 140px 44px; align-items: center; gap: 12px; min-height: 48px; }
+  .track .tname { font-weight: 600; display: flex; align-items: center; gap: 8px; } .track .note { font-size: 12px; color: var(--muted); font-weight: 400; display: block; }
+  .track .note.bad { color: var(--warn); } .track .note.ok { color: var(--ok); }
+  .meter { height: 5px; background: var(--line2); border-radius: 3px; overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; transition: width .12s linear; border-radius: 3px; }
+  .vol { font-size: 12px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+  .heard { font-size: 13px; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--bg); border: 1px solid var(--line); }
+  .heard.hit { border-color: var(--ok); }
+  .fieldnote { font-size: 13px; color: var(--text2); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .fieldnote.bad { color: var(--warn); }
+  .fieldnote.err { color: var(--red); }
+  .fieldnote button { min-height: 28px; font-size: 12px; padding: 0 10px; }
+  .restart { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .sub2 { display: flex; flex-direction: column; gap: 14px; padding-left: 30px; }
+  details summary { cursor: pointer; color: var(--text2); }
+  pre { white-space: pre-wrap; font-size: 11px; color: var(--text2); max-height: 260px; overflow: auto; background: var(--bg); padding: 10px 12px; border-radius: var(--r-ctl); border: 1px solid var(--line); }
+
+  /* ---------- dialogs ---------- */
+  .modal { position: fixed; inset: 0; background: rgba(6,7,8,.8); display: none; align-items: center; justify-content: center; padding: 24px; z-index: 10; }
+  .modal.open { display: flex; }
+  .modal .box { width: min(1100px, 100%); display: flex; flex-direction: column; gap: 12px; }
+  .modal video { width: 100%; max-height: 74vh; background: #000; border-radius: var(--r-dlg); }
+  .dlg { width: min(460px, 100%); background: var(--panel); border: 1px solid var(--line2); border-radius: var(--r-dlg); padding: 22px; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--shadow-float); }
+  .dlg h2 { margin: 0; font-size: 18px; font-weight: 600; }
+  .sizes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .sizes button { flex-direction: column; min-height: 56px; gap: 2px; } .sizes button span { font-size: 12px; color: var(--muted2); font-weight: 400; }
+  .sizes button.on { border-color: var(--text2); background: var(--sel); }
+  .sizes button.nofit span { color: var(--warn); }
+  .pbar { height: 6px; background: var(--line2); border-radius: 3px; overflow: hidden; } .pbar i { display: block; height: 100%; width: 0; background: var(--text2); transition: width .2s; }
+  .dragme { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px dashed var(--line3); border-radius: var(--r-panel); cursor: grab; background: var(--raised); }
+  .dragme b { font-size: 13px; } .dragme span { font-size: 12px; color: var(--muted2); }
+
+  /* first-run setup */
+  .setup { width: min(720px, 100%); gap: 18px; padding: 24px 26px 20px; max-height: calc(100vh - 48px); overflow: auto; }
+  .steps { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+  .steps span { display: inline-flex; align-items: center; gap: 6px; }
+  .steps i { font-style: normal; width: 20px; height: 20px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--edge); font-size: 11px; font-weight: 600; }
+  .steps span.on { color: var(--text); font-weight: 600; } .steps span.on i { background: var(--text); color: var(--accent-ink); border-color: var(--text); }
+  .steps span.done i { background: var(--ok); color: var(--accent-ink); border-color: var(--ok); }
+  .steps .sep { width: 18px; height: 1px; background: var(--line3); }
+  .setup h3 { margin: 0; font-size: 20px; font-weight: 600; }
+  .setup h3:focus { outline: none; }
+  .setup .lead { color: var(--text2); margin: -8px 0 0; }
+  .setup .shot { width: 300px; }
+  .setup video { width: 100%; max-height: 300px; background: #000; border-radius: var(--r-panel); }
+  .setup .track { grid-template-columns: minmax(140px, 200px) 1fr 150px; }
+  .setup .foot2 { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--line); padding-top: 16px; }
+  .linkbtn { background: transparent; border: 0; padding: 0 4px; min-height: 28px; color: var(--text2); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line3); }
+  .linkbtn:hover { background: transparent; color: var(--text); }
+  .result { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--r-panel); background: var(--raised); font-size: 13px; color: var(--text2); flex-wrap: wrap; }
+  .result b { color: var(--text); }
+  .result.ok { background: var(--ok-bg); } .result.bad { background: var(--red-bg); }
+
+  @media (max-width: 640px) { /* list rows: length + size under the title, actions on their own line */
+    .item.row { grid-template-columns: 18px 72px minmax(0, 1fr) auto; gap: 6px 10px; }
+    .item.row .thumb { width: 72px; }
+    .item.row .num { display: none; }
+    .item.row .meta .sub .m { display: inline; }
+    .item.row .acts { grid-column: 3 / -1; justify-self: start; }
+  }
+  @media (max-width: 980px) {
+    /* rows stay in DOM order (nav, health, actions); too tall to pin on small windows */
+    .shelf { position: relative; }
+    .health { flex-basis: 100%; padding-left: 0; border-left: 0; }
+  }
+  @media (max-width: 760px) {
+    .shelf { padding: 8px 12px; }
+    .shelf .shacts kbd { display: none; }
+    main { padding: 16px; }
+    #footUsed { display: none; }
+    .search { max-width: none; order: 9; flex-basis: 100%; }
+    .settings { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .subnav { position: static; flex-direction: row; overflow-x: auto; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+    .subnav button { flex: none; gap: 6px; }
+    .track { grid-template-columns: 22px 1fr 90px 40px; } .track .meter { display: none; }
+    .setup .track { grid-template-columns: 1fr 120px; } .setup .track .meter { display: block; }
+    .acts { opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="layout">
+  <header class="shelf">
+    <img class="logo" src="assets/logo.svg" alt="Busted">
+    <span id="ver" hidden></span>
+    <nav aria-label="Main">
+      <a data-page="library" tabindex="0">Library<span class="count" id="nAll"></span></a>
+      <a data-page="settings" tabindex="0">Settings<span class="count" id="setDot"></span></a>
+    </nav>
+    <div class="health" id="health" aria-live="polite">
+      <span class="dot" id="dot"></span><span id="statusText">Starting…</span>
+      <span class="lvls" id="sources" aria-label="Sound coming in"></span>
+      <span id="soundProblem"></span>
+      <span class="sp"></span>
+      <button class="linkbtn" id="pauseBtn">Pause replay</button>
+    </div>
+    <div class="shacts">
+      <button id="recBtn" class="recbtn"><i></i><span id="recLabel">Record</span><kbd id="recKey">Alt F7</kbd></button>
+      <button id="saveBtn" class="primary"><span id="saveLabel">Save clip</span><kbd id="saveKey">Alt F8</kbd></button>
+    </div>
+  </header>
+
+  <main>
+    <div id="banner" hidden></div>
+    <header class="top">
+      <h1 id="pageTitle">Library</h1>
+      <label class="search" id="searchBox">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input type="search" id="search" placeholder="Search clips" aria-label="Search clips">
+        <kbd>Ctrl K</kbd>
+      </label>
+      <span class="grow"></span>
+      <button class="foot" id="foot" title="Open the videos folder">
+        <span><b id="footUsed">—</b></span>
+        <div class="bar" id="diskBar"><i></i></div>
+        <span id="footFree"></span>
+      </button>
+    </header>
+
+    <section id="pageLib" style="display:flex;flex-direction:column;gap:18px">
+      <div class="libbar" id="libbar">
+        <div class="tabs" id="filters" role="tablist" aria-label="Show"></div>
+        <span class="lbsp"></span>
+        <select id="gameSel" aria-label="Game" hidden><option value="">All games</option></select>
+        <button class="starbtn" id="starOnly" aria-pressed="false"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"></path></svg>Starred</button>
+        <button class="starbtn" id="editsFolder" hidden>Open Edits folder</button>
+        <div class="seg" id="viewSeg" role="group" aria-label="View"><button data-v="grid">Grid</button><button data-v="list">List</button></div>
+      </div>
+      <div class="selbar" id="selbar" hidden>
+        <b id="selN" aria-live="polite"></b>
+        <button id="selStar" class="ghost">Star</button>
+        <button id="selFolder">Show in folder</button>
+        <button id="selDel" class="danger">Move to Recycle Bin</button>
+        <button id="selCancel" class="ghost">Cancel</button>
+      </div>
+      <div id="groups" style="display:flex;flex-direction:column;gap:26px"></div>
+    </section>
+
+    <section id="pageSettings" class="settings" hidden>
+      <div class="subnav" aria-label="Settings pages">
+        <button data-sp="capture">Capture<span class="count" id="spCapture"></span></button>
+        <button data-sp="sound">Sound<span class="count" id="spSound"></span></button>
+        <button data-sp="keys">Shortcuts<span class="count" id="spKeys"></span></button>
+        <button data-sp="app">Storage &amp; app<span class="count" id="spApp"></span></button>
+      </div>
+      <div class="cards">
+      <div class="card scard" id="secCapture" data-sp="capture">
+        <h2>Capture</h2>
+        <div class="screenrow">
+          <div class="shot" id="shot">No picture yet</div>
+          <div class="field" style="flex:1;min-width:220px">
+            <span>Record this screen</span>
+            <div class="row"><select id="monitor"></select><button id="previewBtn">Check it</button></div>
+            <div class="fieldnote" id="captureNote"></div>
+          </div>
+        </div>
+        <div class="srow"><div><b>Smoothness</b><div class="muted">30 fps is lighter on older PCs</div></div><div class="seg" id="fpsSeg" role="group" aria-label="Smoothness"><button data-v="60">60 fps</button><button data-v="30">30 fps (lighter)</button></div></div>
+        <div class="srow"><div><b>Quality</b><div class="muted">High looks sharper but makes bigger files</div></div><div class="seg" id="qSeg" role="group" aria-label="Quality"><button data-v="balanced">Balanced</button><button data-v="high">High (bigger files)</button></div></div>
+        <div class="srow"><div><b>Record your second screen too</b> <span class="hint">2 screens</span><div class="muted">Busted records both screens at the same time. Each screen has its own Save shortcut, so you never miss what happened on either one. Uses a bit more of the graphics card and disk.</div><div class="fieldnote" id="screen2Note"></div></div><label class="switch"><input type="checkbox" id="screen2On"> On</label></div>
+        <div class="srow"><div><b>A saved clip is the last…</b><div class="muted">How far back Save goes</div></div><div class="pills" id="minPills" role="group" aria-label="Clip length"></div></div>
+        <div class="restart"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"></path></svg>Changing the screen, smoothness or quality restarts replay, so the saved minutes start over.</div>
+      </div>
+
+      <div class="card scard" id="secSound" data-sp="sound">
+        <div class="srow"><h2>Sound</h2>
+          <label class="field" style="flex-direction:row;align-items:center;gap:8px"><span>Mic</span><select id="mic"><option value="default">Windows default</option></select></label>
+        </div>
+        <div class="fieldnote bad" id="soundNote" hidden></div>
+        <div class="track hint" style="min-height:0"><span></span><span>In clips</span><span>Live level</span><span>Volume</span><span></span></div>
+        <div id="tracks"></div>
+        <details><summary class="hint">How the sound is saved</summary><p class="hint">Each clip has one track with everything mixed (what any player plays), plus each sound on its own track, so you can fix the levels later in the editor.</p></details>
+      </div>
+
+      <div class="card scard" id="secKeys" data-sp="keys">
+        <h2>Shortcuts</h2>
+        <div class="srow"><div><b>Save a clip</b><div class="muted">Keeps the last few minutes</div><div class="fieldnote bad" id="hkNoteClip" hidden></div></div><button id="hk-clip" data-which="clip"></button></div>
+        <div class="srow" id="hkRow2" hidden><div><b>Save a clip of the second screen</b><div class="muted" id="hkSub2">Keeps its last few minutes</div><div class="fieldnote bad" id="hkNoteClip2" hidden></div></div><button id="hk-clip2" data-which="clip2"></button></div>
+        <div class="srow"><div><b>Start / stop recording</b><div class="muted">For long videos</div><div class="fieldnote bad" id="hkNoteRec" hidden></div></div><button id="hk-rec" data-which="rec"></button></div>
+        <div id="hkmsg" class="muted"></div>
+        <label class="switch"><input type="checkbox" id="recBadge"> Show a small REC timer on screen while recording</label>
+        <div class="srow" style="margin-top:4px">
+          <div><b>Voice trigger</b> <span class="hint">optional</span><div class="muted">Say an English phrase to save a clip. Works offline.</div></div>
+          <label class="switch"><input type="checkbox" id="voiceOn"> On</label>
+        </div>
+        <div class="sub2" id="voiceBox">
+          <div class="srow">
+            <label class="field" style="flex:1;min-width:220px"><span>Phrase (2+ English words)</span><input type="text" id="phrase" maxlength="60"></label>
+            <label class="field"><span>How easily it triggers</span>
+              <select id="sens"><option value="low">Strict (fewer mistakes)</option><option value="medium">Normal</option><option value="high">Easy (catches more)</option></select></label>
+          </div>
+          <div id="voiceStatus" class="fieldnote"></div>
+          <div id="heard" class="heard" hidden></div>
+        </div>
+      </div>
+
+      <div class="card scard" id="secStorage" data-sp="app">
+        <h2>Storage</h2>
+        <div class="srow"><div><b>Save videos to</b><div id="folder" class="muted" style="word-break:break-all"></div><div id="freeTxt" class="hint"></div></div><div class="row"><button id="openFolderBtn">Open</button><button id="choose">Change</button></div></div>
+        <label class="switch"><input type="checkbox" id="cleanOn"> Keep my clips under <select id="cleanGb" style="margin:0 4px"><option>20</option><option>50</option><option>100</option><option>200</option><option>500</option></select> GB</label>
+        <div class="hint">When it’s over, the oldest clips go to the Recycle Bin. Starred clips, recordings and edits are never touched.</div>
+      </div>
+
+      <div class="card scard" id="secApp" data-sp="app">
+        <h2>App</h2>
+        <label class="switch"><input type="checkbox" id="auto"> Start Busted when Windows starts</label>
+        <label class="switch"><input type="checkbox" id="beep"> Play a short sound when a clip is saved</label>
+        <div id="copyNote" class="fieldnote bad" hidden></div>
+        <div class="hint" id="aboutTxt"></div>
+      </div>
+
+      <div class="card scard" id="secHelp" data-sp="app">
+        <h2>Troubleshooting</h2>
+        <div class="srow"><div><b>Check that everything works</b><div class="muted">Pick the screen, check the sound, save a short test clip.</div></div><button id="rerunSetup">Run the check</button></div>
+        <details id="logBox"><summary>Technical details</summary><pre id="log"></pre><button id="copyLog">Copy details</button></details>
+      </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="modal" id="player" role="dialog" aria-modal="true" aria-label="Video player">
+  <div class="box">
+    <div class="row" style="justify-content:space-between">
+      <b id="playerName" style="font-size:16px;flex:1;min-width:0"></b>
+      <button id="pEdit">Edit</button><button id="pShare">Share</button><button id="pFolder">Show in folder</button><button id="closePlayer">Close</button>
+    </div>
+    <video id="video" controls></video>
+  </div>
+</div>
+
+<div class="modal" id="shareDlg" role="dialog" aria-modal="true" aria-label="Share">
+  <div class="dlg">
+    <h2>Make a copy to send</h2>
+    <div class="muted" id="shareWhat"></div>
+    <div class="sizes" id="sizes">
+      <button data-mb="10"><b>10 MB</b><span>Discord (free)</span></button>
+      <button data-mb="25"><b>25 MB</b><span>Small</span></button>
+      <button data-mb="50"><b>50 MB</b><span>Good quality</span></button>
+      <button data-mb="100"><b>100 MB</b><span>Discord Nitro</span></button>
+    </div>
+    <div id="shareRun" hidden><div class="pbar"><i id="shareBar"></i></div><div class="hint" id="shareMsg">Making it smaller…</div></div>
+    <div id="shareDone" hidden></div>
+    <div class="row" style="justify-content:flex-end"><button id="shareGo" class="primary">Make copy</button><button id="shareClose">Close</button></div>
+  </div>
+</div>
+
+<div class="modal" id="setupDlg" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+  <div class="dlg setup">
+    <div class="steps" id="steps"></div>
+    <div id="setupBody" style="display:flex;flex-direction:column;gap:16px"></div>
+    <div class="foot2">
+      <button class="linkbtn" id="setupLater">Set up later</button>
+      <span class="grow"></span>
+      <button id="setupBack">Back</button>
+      <button class="primary" id="setupNext">Next</button>
+    </div>
+  </div>
+</div>
+<script src="limits.js"></script>
+<script src="index.js"></script>
+</body>
+</html>

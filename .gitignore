@@ -1,0 +1,4 @@
+.cache/
+dist/
+installer/setup/payload.zip
+*.syso
