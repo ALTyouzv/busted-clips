@@ -92,7 +92,8 @@ const { SAFE_IN } = require('./library');
 
 // opts: { file, out, encId, duration, start, end, slow: {from, to, speed} | null,
 //         text: {value, pos: 'top'|'bottom', size: 's'|'m'|'l'} | null,
-//         tracks: [{index, vol(0..2), on}], tmpDir, crop: {x: 0..1} | null (9:16 frame, 0 = left edge) }
+//         tracks: [{index, vol(0..2), on}], tmpDir,
+//         crop: {x: 0..1, mode: 'fill'|'fit'} | null (9:16; x = where the fill frame sits, 0 = left edge) }
 // If the export fails or is stopped, its half-written file is deleted.
 async function exportEdit(ffmpeg, opts, onProgress) {
   try { return await exportEditNow(ffmpeg, opts, onProgress); }
@@ -156,11 +157,26 @@ async function exportEditNow(ffmpeg, opts, onProgress) {
     g.push(`[vp0]null[vc]`);
     if (haveAudio) g.push(`[ap0]anull[ac]`);
   }
-  // Vertical 9:16: the biggest 9:16 frame that fits (wide videos keep full height, tall ones lose top and bottom).
+  // Vertical 9:16, two ways:
+  //  - 'fill': the biggest 9:16 frame that fits (wide videos keep full height, tall ones lose top and bottom).
+  //  - 'fit':  the WHOLE video, shrunk to the frame's width, on a blurred, darker copy of itself
+  //            (like a Twitch clip made vertical). Always 1080x1920.
   let vIn = '[vc]';
   const crop = opts.crop && typeof opts.crop === 'object' ? Math.min(1, Math.max(0, num(opts.crop.x, 0.5))) : null;
+  const fit = crop !== null && opts.crop.mode === 'fit';
   if (crop !== null) {
-    g.push(`[vc]crop=w=trunc(min(iw\\,ih*9/16)/2)*2:h=trunc(min(ih\\,iw*16/9)/2)*2:x=(iw-ow)*${f3(crop)}:y=(ih-oh)/2[vcr]`);
+    // Square pixels first, so the frame matches what you see (some videos store wide or tall pixels).
+    g.push('[vc]scale=w=trunc(iw*if(gt(sar\\,0)\\,sar\\,1)/2)*2:h=ih,setsar=1[vsq]');
+  }
+  if (fit) {
+    // The background is blurred small (cheap), then scaled up.
+    g.push('[vsq]split=2[vbk][vfr]');
+    g.push('[vbk]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,boxblur=10:2,scale=1080:1920,eq=brightness=-0.12,setsar=1[vbg]');
+    g.push('[vfr]scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1[vfg]');
+    g.push('[vbg][vfg]overlay=x=(W-w)/2:y=(H-h)/2[vcr]');
+    vIn = '[vcr]';
+  } else if (crop !== null) {
+    g.push(`[vsq]crop=w=trunc(min(iw\\,ih*9/16)/2)*2:h=trunc(min(ih\\,iw*16/9)/2)*2:x=(iw-ow)*${f3(crop)}:y=(ih-oh)/2[vcr]`);
     vIn = '[vcr]';
   }
   // Has to fit a size (e.g. for Discord): pick bitrate, and shrink the picture
@@ -176,21 +192,26 @@ async function exportEditNow(ffmpeg, opts, onProgress) {
     const totalKbps = (targetMB * 8000 * limits.KEEP) / outDuration; // 6% kept free for the file's own overhead
     kbps = totalKbps - audioKbps;
     if (haveAudio && kbps < 600) { audioKbps = 64; kbps = totalKbps - audioKbps; }
-    const h = kbps >= 6000 ? 1080 : kbps >= 2500 ? 720 : kbps >= 1000 ? 540 : 360;
-    g.push(`${vIn}scale=-2:'min(ih,${h})'${kbps < 1500 ? ',fps=30' : ''}[vsz]`);
   }
-  // Caption.
-  let vOut = targetMB ? '[vsz]' : vIn;
+  // Caption, drawn at full size (before any shrinking below), so it fits the same as in the editor.
+  let vOut = vIn;
   if (opts.text && typeof opts.text.value === 'string' && opts.text.value.trim()) {
     const font = findFont();
     fs.mkdirSync(opts.tmpDir, { recursive: true });
     const tf = path.join(opts.tmpDir, `caption-${Date.now().toString(36)}.txt`);
     fs.writeFileSync(tf, opts.text.value.trim().slice(0, 200));
     const size = { s: 18, m: 12, l: 8 }[opts.text.size] || 12;
-    const fsz = crop !== null ? `w/${f3(size * 0.75)}` : `h/${size}`; // a tall frame sizes text by its width
+    // One line, made smaller when it's too wide: the editor measures it (same font) and sends the factor.
+    const shrink = Math.min(1, Math.max(0.02, num(opts.text.fit, 1)));
+    const fsz = crop !== null ? `w/${f3(size * 0.75 / shrink)}` : `h/${f3(size / shrink)}`; // a tall frame sizes text by its width
     const y = opts.text.pos === 'top' ? 'h*0.07' : 'h-th-h*0.08';
     g.push(`${vOut}drawtext=${font ? 'fontfile=' + filterPath(font) + ':' : ''}textfile=${filterPath(tf)}:expansion=none:fontsize=${fsz}:fontcolor=white:borderw=5:bordercolor=black@0.85:x=(w-tw)/2:y=${y}[vt]`);
     vOut = '[vt]';
+  }
+  if (targetMB) {
+    const h = kbps >= 6000 ? 1080 : kbps >= 2500 ? 720 : kbps >= 1000 ? 540 : 360;
+    g.push(`${vOut}scale=-2:'min(ih,${h})'${kbps < 1500 ? ',fps=30' : ''}[vsz]`);
+    vOut = '[vsz]';
   }
 
   const args = ['-hide_banner', '-loglevel', 'error', '-y', '-progress', 'pipe:1', '-nostats',

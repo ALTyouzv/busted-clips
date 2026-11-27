@@ -67,6 +67,7 @@ const DEFAULTS = {
   cleanup: { on: false, gb: 50 }, // keep the clips folder under this size (oldest unstarred clips go first)
   setupDone: false,
   setupSkipped: false,
+  tourDone: false, // the short "how to use Busted" tour, shown once after the first-run check
 };
 
 let config, configPath, recorder, recorder2, library, tray, mainWin, toastWin, recWin, voiceProc;
@@ -128,6 +129,7 @@ function cleanConfig(saved) {
     },
     setupDone: saved.setupDone === true,
     setupSkipped: saved.setupSkipped === true,
+    tourDone: saved.tourDone === true,
   };
   if (![30, 60].includes(c.fps)) c.fps = 60;
   for (const k of MIX_KEYS) {
@@ -1031,6 +1033,7 @@ function registerIpc() {
     if (key === 'beep') { config.beep = !!val; saveConfig(); }
     if (key === 'setupDone') { config.setupDone = !!val; saveConfig(); }
     if (key === 'setupSkipped') { config.setupSkipped = !!val; saveConfig(); }
+    if (key === 'tourDone') { config.tourDone = !!val; saveConfig(); }
     if (key === 'cleanup' && isObj(val)) {
       config.cleanup = { on: val.on === true, gb: intIn(Math.round(Number(val.gb)), 5, 2000, config.cleanup.gb) };
       saveConfig(); runCleanup();
@@ -1227,8 +1230,9 @@ function registerIpc() {
     let job;
     try {
       job = exportEdit(ffmpegPath(), {
-        start: opts.start, end: opts.end, slow: opts.slow, text: opts.text, tracks,
-        crop: isObj(opts.crop) ? { x: Number(opts.crop.x) } : null,
+        start: opts.start, end: opts.end, slow: opts.slow, tracks,
+        text: isObj(opts.text) ? { value: opts.text.value, pos: opts.text.pos, size: opts.text.size, fit: Number(opts.text.fit) } : null,
+        crop: isObj(opts.crop) ? { x: Number(opts.crop.x), mode: opts.crop.mode === 'fit' ? 'fit' : 'fill' } : null,
         duration: ed.info.duration || opts.duration, file: ed.file, out, encId, tmpDir: ed.tmpDir, jobs: ed.jobs,
         targetMB: [10, 25, 50, 100].includes(Number(opts.targetMB)) ? Number(opts.targetMB) : 0,
       }, (p) => { if (!e.sender.isDestroyed()) e.sender.send('export-progress', p); });

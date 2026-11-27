@@ -27,6 +27,31 @@ const ff = (a) => spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y
   const t0 = Date.now();
   r = await exportEdit('ffmpeg', { file: D + '/multi.mp4', out: D + '/o3.mp4', encId: 'x264', duration: 6, start: 'x', end: 99, slow: { from: 1, to: 2, speed: -5 }, tracks: [{ index: '0]evil', vol: 'loud', on: true }], tmpDir: D + '/t' }, () => {});
   check(Date.now() - t0 < 20000, 'hostile export options are cleaned (no hang, no filter injection)');
+  // 9:16 'fill' cuts a frame out; 'fit' keeps the whole video on a blurred copy of itself.
+  r = await exportEdit('ffmpeg', { file: D + '/multi.mp4', out: D + '/vfill.mp4', encId: 'x264', duration: 6, start: 0, end: 2, tracks: [], tmpDir: D + '/t', crop: { x: 0, mode: 'fill' } }, () => {});
+  check(/ 202x360[ ,]/.test(probe(r.out).text), '9:16 fill crops a frame out of the video');
+  r = await exportEdit('ffmpeg', { file: D + '/multi.mp4', out: D + '/vfit.mp4', encId: 'x264', duration: 6, start: 0, end: 2, tracks: [], tmpDir: D + '/t', text: { value: 'gg', pos: 'top', size: 'm' }, crop: { x: 0.3, mode: 'fit' } }, () => {});
+  check(/ 1080x1920[ ,]/.test(probe(r.out).text), '9:16 fit makes a 1080x1920 video');
+  // The whole 640x360 picture is in the middle (1080x608 at y 656), compared with the source.
+  const ps = spawnSync('ffmpeg', ['-hide_banner', '-i', r.out, '-i', D + '/multi.mp4', '-lavfi', '[0:v]trim=end=1,setpts=PTS-STARTPTS,crop=1080:600:0:660[a];[1:v]trim=end=1,setpts=PTS-STARTPTS,scale=1080:608,crop=1080:600:0:4[b];[a][b]psnr', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+  const psnr = Number((/average:([\d.]+|inf)/.exec(ps) || [])[1]);
+  check(psnr > 22, `9:16 fit keeps the whole picture (PSNR ${psnr})`);
+  // Above it is the blurred copy, not black bars.
+  const top = spawnSync('ffmpeg', ['-hide_banner', '-i', r.out, '-vf', 'trim=end=1,crop=1080:400:0:100,signalstats,metadata=print:key=lavfi.signalstats.YAVG', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+  const yavg = Number((/YAVG=([\d.]+)/.exec(top) || [])[1]);
+  check(yavg > 30, `9:16 fit fills the top with a blurred copy (brightness ${yavg})`);
+  // Videos with non-square pixels (720x576 shown as 4:3) keep their shape in 9:16.
+  ff(['-f', 'lavfi', '-i', 'testsrc2=size=720x576:rate=25:d=2,setsar=16/15', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', D + '/sar.mp4']);
+  r = await exportEdit('ffmpeg', { file: D + '/sar.mp4', out: D + '/vsar.mp4', encId: 'x264', duration: 2, start: 0, end: 2, tracks: [], tmpDir: D + '/t', crop: { x: 0.5, mode: 'fill' } }, () => {});
+  check(/ 324x576[ ,]/.test(probe(r.out).text), '9:16 uses the shape you see, not the stored pixels');
+  r = await exportEdit('ffmpeg', { file: D + '/sar.mp4', out: D + '/vsarfit.mp4', encId: 'x264', duration: 2, start: 0, end: 2, tracks: [], tmpDir: D + '/t', crop: { x: 0.5, mode: 'fit' }, text: { value: 'a very long caption that would never fit on one line at this size', pos: 'bottom', size: 'l', fit: 0.4 } }, () => {});
+  check(/ 1080x1920[ ,]/.test(probe(r.out).text), '9:16 fit with non-square pixels and a shrunk caption exports');
+  // Its picture is 1080x810 (4:3), not 1080x864 (the stored 5:4): compare the middle with the source shown as 4:3.
+  const ps2 = spawnSync('ffmpeg', ['-hide_banner', '-i', r.out, '-i', D + '/sar.mp4', '-lavfi', '[0:v]trim=end=1,setpts=PTS-STARTPTS,crop=1080:780:0:570[a];[1:v]trim=end=1,setpts=PTS-STARTPTS,scale=1080:810,setsar=1,crop=1080:780:0:15[b];[a][b]psnr', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+  const psnr2 = Number((/average:([\d.]+|inf)/.exec(ps2) || [])[1]);
+  check(psnr2 > 28, `9:16 fit keeps the 4:3 shape of non-square pixels (PSNR ${psnr2})`);
+  r = await exportEdit('ffmpeg', { file: D + '/multi.mp4', out: D + '/vfitmb.mp4', encId: 'x264', duration: 6, start: 0, end: 6, tracks: [{ index: 0, vol: 1, on: true }], tmpDir: D + '/t', targetMB: 10, crop: { x: 0.5, mode: 'fit' }, text: { value: 'W'.repeat(75), pos: 'top', size: 'l', fit: 0.07 } }, () => {});
+  check(fs.statSync(r.out).size <= 10e6 && /x1920[ ,]|x1080[ ,]|x720[ ,]|x540[ ,]|x360[ ,]/.test(probe(r.out).text), '9:16 fit + size target + long caption exports (caption drawn before shrinking)');
   for (const mb of [10, 25]) {
     r = await exportEdit('ffmpeg', { file: D + '/multi.mp4', out: `${D}/s${mb}.mp4`, encId: 'x264', duration: 6, start: 0, end: 6, tracks: [{ index: 0, vol: 1, on: true }], tmpDir: D + '/t', targetMB: mb }, () => {});
     check(fs.statSync(r.out).size <= mb * 1e6, `size target ${mb} MB respected (${(fs.statSync(r.out).size / 1e6).toFixed(2)} MB)`);

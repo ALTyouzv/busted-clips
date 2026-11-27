@@ -193,6 +193,8 @@ function renderTop(s) {
   renderFoot(s);
   if (!s.config.setupDone && !setupAutoShown) { setupAutoShown = true; openSetup(1); }
   if (setupOpen) setupLive(s);
+  // The tour comes once, right after the first-run check (or on the first start after an update).
+  if (s.config.setupDone && !s.config.tourDone && !tourAutoShown && !anyModalOpen()) { tourAutoShown = true; openTour(); }
 }
 (() => { // built once, so keyboard focus survives the once-a-second updates
   const sp = $('soundProblem'); sp.hidden = true;
@@ -255,6 +257,77 @@ busted.onLevels((l) => {
     if (suRows[k]) suRows[k].style.width = (v * 100) + '%';
   }
 });
+
+// ---------- first-launch tour: the main buttons, one at a time (Skip ends it) ----------
+let tourOpen = false, tourStep = 0, tourAutoShown = false;
+function tourSteps() {
+  const c = (st && st.config) || {};
+  const k = (x) => `<kbd>${keyLabel(x)}</kbd>`;
+  const steps = [
+    { el: null, title: 'Welcome to Busted', text: 'Busted quietly keeps the last few minutes of your screen and sound while you play. Nothing is saved until you ask. Here is a quick look at the main buttons.' },
+    { el: 'saveBtn', title: 'Save a clip', text: `Something cool just happened? Press ${k(c.hotkey)} in your game, or this button. Busted saves the last ${Number(c.minutes) || 5} minutes as a clip.` },
+  ];
+  if (c.screen2) steps.push({ el: 'saveBtn', title: 'Your second screen', text: `Busted records your other screen too. Press ${k(c.hotkey2)} to save a clip of it.` });
+  steps.push(
+    { el: 'recBtn', title: 'Record', text: `For long videos: press ${k(c.recHotkey)} (or this button) to start recording, and again to stop.` },
+    { el: 'health', title: 'Is it working?', text: 'This line shows if Busted is keeping your replay and which sounds are coming in (PC sound, your mic, Discord). You can pause it here.' },
+    { el: 'groups', title: 'Your clips', text: 'Your clips and recordings show up here. Click one to cut it, add slow-mo or text, or make it tall for TikTok and Shorts.' },
+    { el: 'navSettings', title: 'Settings', text: 'Change the shortcuts, the screen, the sound and how long clips are. You can see this tour again from Settings.' },
+  );
+  return steps;
+}
+function openTour() {
+  if (tourOpen) return;
+  tourOpen = true; tourStep = 0;
+  $('tourDlg').classList.add('open');
+  modalOpened(null);
+  showTourStep();
+}
+function showTourStep() {
+  const steps = tourSteps(), s = steps[tourStep], last = tourStep === steps.length - 1;
+  $('tourTitle').textContent = s.title; $('tourText').innerHTML = s.text;
+  $('tourNum').textContent = `${tourStep + 1} of ${steps.length}`;
+  $('tourBack').hidden = tourStep === 0;
+  $('tourNext').textContent = tourStep === 0 ? 'Show me' : last ? 'Got it' : 'Next';
+  $('tourSkip').hidden = last;
+  placeTour();
+  $('tourTitle').focus();
+}
+// Put the hole around the button and the card under it (or above it, or in the middle).
+function placeTour() {
+  if (!tourOpen) return;
+  const s = tourSteps()[tourStep] || {}, hole = $('tourHole'), card = $('tourCard');
+  const el = s.el ? $(s.el) : null;
+  let r = el && el.offsetParent !== null ? el.getBoundingClientRect() : null;
+  if (r && (r.width < 1 || r.height < 1)) r = null;
+  if (r && s.el === 'groups') r = { left: r.left, top: r.top, width: r.width, height: Math.min(r.height, 260), bottom: r.top + Math.min(r.height, 260), right: r.right };
+  const W = window.innerWidth, H = window.innerHeight, cw = card.offsetWidth, ch = card.offsetHeight, pad = 6;
+  if (!r) {
+    hole.className = 'hole none'; hole.removeAttribute('style');
+    Object.assign(card.style, { left: Math.max(16, (W - cw) / 2) + 'px', top: Math.max(16, (H - ch) / 2) + 'px' });
+    return;
+  }
+  hole.className = 'hole';
+  Object.assign(hole.style, { left: (r.left - pad) + 'px', top: (r.top - pad) + 'px', width: (r.width + pad * 2) + 'px', height: (r.height + pad * 2) + 'px' });
+  let top = r.bottom + pad + 12;
+  if (top + ch > H - 16) top = r.top - pad - 12 - ch; // no room below: above
+  if (top < 16) top = Math.max(16, (H - ch) / 2); // no room above either: middle
+  const left = Math.min(Math.max(16, r.left + r.width / 2 - cw / 2), W - cw - 16);
+  Object.assign(card.style, { left: left + 'px', top: top + 'px' });
+}
+async function endTour() {
+  if (!tourOpen) return;
+  tourOpen = false; $('tourDlg').classList.remove('open');
+  modalClosed();
+  // The button that opened it may be on a page that's hidden now: land on the menu instead.
+  const a = document.activeElement;
+  if (!a || a === document.body || a.offsetParent === null) { const n = document.querySelector('nav a.on'); if (n) n.focus(); }
+  render(await busted.setOption('tourDone', true));
+}
+$('tourNext').onclick = () => { if (tourStep >= tourSteps().length - 1) endTour(); else { tourStep++; showTourStep(); } };
+$('tourBack').onclick = () => { if (tourStep > 0) { tourStep--; showTourStep(); } };
+$('tourSkip').onclick = endTour;
+window.addEventListener('resize', placeTour);
 
 // ---------- first-run check: screen, sound, a test clip ----------
 let setupOpen = false, setupStep = 1, setupAutoShown = false, setupTested = null; // null = not tried, true/false = result
@@ -428,6 +501,7 @@ $('setupNext').onclick = async () => {
 };
 $('setupLater').onclick = setupLater;
 $('rerunSetup').onclick = () => openSetup(1);
+$('rerunTour').onclick = () => { go('library'); openTour(); };
 
 // ---------- library ----------
 // Briefly mark what was just saved (instead of a big "latest" card).
@@ -718,6 +792,7 @@ window.addEventListener('keydown', (e) => {
   if ($('player').classList.contains('open')) closePlayer();
   else if ($('shareDlg').classList.contains('open') && !sharing) closeShare();
   else if (setupOpen) setupLater();
+  else if (tourOpen) endTour();
   else if (openMenu) closeMenu();
   else if (picked.size) clearPicks();
 });

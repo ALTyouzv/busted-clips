@@ -224,6 +224,17 @@
   .result b { color: var(--text); }
   .result.ok { background: var(--ok-bg); } .result.bad { background: var(--red-bg); }
 
+  /* first-launch tour: a hole around the thing it talks about, and a card next to it */
+  .tour { background: transparent; display: none; align-items: stretch; justify-content: stretch; padding: 0; z-index: 20; }
+  .tour.open { display: block; }
+  .tour .hole { position: fixed; border-radius: var(--r-panel); box-shadow: 0 0 0 9999px rgba(6,7,8,.78); outline: 2px solid var(--accent); outline-offset: 2px; pointer-events: none; transition: all .25s ease; }
+  .tour .hole.none { width: 0; height: 0; left: 50%; top: 40%; outline: 0; }
+  .tour .tcard { position: fixed; width: min(360px, calc(100vw - 32px)); background: var(--panel); border: 1px solid var(--line2); border-radius: var(--r-dlg); padding: 18px 20px 14px; display: flex; flex-direction: column; gap: 10px; box-shadow: var(--shadow-float); transition: top .25s ease, left .25s ease; }
+  .tour h3 { margin: 0; font-size: 17px; font-weight: 600; } .tour h3:focus { outline: none; }
+  .tour p { margin: 0; color: var(--text2); line-height: 1.5; }
+  .tour .tfoot { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+  .tour .tnum { font-size: 12px; color: var(--muted); }
+
   @media (max-width: 640px) { /* list rows: length + size under the title, actions on their own line */
     .item.row { grid-template-columns: 18px 72px minmax(0, 1fr) auto; gap: 6px 10px; }
     .item.row .thumb { width: 72px; }
@@ -259,7 +270,7 @@
     <span id="ver" hidden></span>
     <nav aria-label="Main">
       <a data-page="library" tabindex="0">Library<span class="count" id="nAll"></span></a>
-      <a data-page="settings" tabindex="0">Settings<span class="count" id="setDot"></span></a>
+      <a data-page="settings" id="navSettings" tabindex="0">Settings<span class="count" id="setDot"></span></a>
     </nav>
     <div class="health" id="health" aria-live="polite">
       <span class="dot" id="dot"></span><span id="statusText">Starting…</span>
@@ -385,6 +396,7 @@
       <div class="card scard" id="secHelp" data-sp="app">
         <h2>Troubleshooting</h2>
         <div class="srow"><div><b>Check that everything works</b><div class="muted">Pick the screen, check the sound, save a short test clip.</div></div><button id="rerunSetup">Run the check</button></div>
+        <div class="srow"><div><b>How to use Busted</b><div class="muted">A short tour of the main buttons.</div></div><button id="rerunTour">Show the tour</button></div>
         <details id="logBox"><summary>Technical details</summary><pre id="log"></pre><button id="copyLog">Copy details</button></details>
       </div>
       </div>
@@ -427,6 +439,20 @@
       <span class="grow"></span>
       <button id="setupBack">Back</button>
       <button class="primary" id="setupNext">Next</button>
+    </div>
+  </div>
+</div>
+<div class="modal tour" id="tourDlg" role="dialog" aria-modal="true" aria-labelledby="tourTitle" aria-describedby="tourText">
+  <div class="hole none" id="tourHole"></div>
+  <div class="tcard" id="tourCard">
+    <h3 id="tourTitle" tabindex="-1"></h3>
+    <p id="tourText" aria-live="polite"></p>
+    <div class="tfoot">
+      <button class="linkbtn" id="tourSkip">Skip tour</button>
+      <span class="grow"></span>
+      <span class="tnum" id="tourNum"></span>
+      <button id="tourBack">Back</button>
+      <button class="primary" id="tourNext">Next</button>
     </div>
   </div>
 </div>

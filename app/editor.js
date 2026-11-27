@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id);
 const v = $('v');
 let data = null, dur = 0, inT = 0, outT = 0, slow = null, speed = 0.5, capPos = 'bottom', capSize = 'm';
 let exporting = false, vert = false, cropX = 0.5; // cropX: where the 9:16 frame sits, 0 = left edge, 1 = right edge
+let fitMode = 'fit'; // 9:16: 'fit' = the whole video on a blurred copy of itself, 'fill' = zoom in (crop)
 const audios = []; // { index, el, vol, on }
 let mainTrack = { index: 0, vol: 1, on: true }; // used when the clip has only one sound track
 
@@ -253,8 +254,19 @@ function cropBox() {
   const cw = Math.min(r.w, r.h * 9 / 16), ch = Math.min(r.h, r.w * 16 / 9);
   return { x: r.x + (r.w - cw) * cropX, y: r.y + (r.h - ch) / 2, w: cw, h: ch, free: r.w - cw };
 }
+// The 9:16 frame as the export makes it: the crop frame ('fill'), or a full-height tall frame ('fit').
+function frameBox() {
+  if (!vert) return null;
+  if (fitMode === 'fill') return cropBox();
+  const box = $('screen').getBoundingClientRect(); if (!box.width || !shownRect()) return null;
+  const w = Math.min(box.width, box.height * 9 / 16), h = w * 16 / 9;
+  return { x: (box.width - w) / 2, y: (box.height - h) / 2, w, h };
+}
 function layoutCrop() {
-  const c = $('crop'), b = vert ? cropBox() : null;
+  const fitOn = vert && fitMode === 'fit';
+  $('fitView').hidden = !fitOn;
+  if (fitOn) startFitView();
+  const c = $('crop'), b = vert && !fitOn ? cropBox() : null;
   c.hidden = !b;
   // Cover what the 9:16 frame leaves out: panels left, right, above and below it.
   const box = $('screen').getBoundingClientRect();
@@ -273,7 +285,56 @@ function layoutCrop() {
   }
   drawCaption();
 }
-$('vert').onchange = () => { vert = $('vert').checked; layoutCrop(); draw(); if (vert) $('crop').focus(); };
+function shapeUi() {
+  $('fitSeg').hidden = !vert;
+  document.querySelectorAll('#fitSeg button').forEach((x) => x.classList.toggle('on', x.dataset.m === fitMode));
+  $('shapeHint').textContent = !vert ? 'Turn it on to make the video tall for phones.'
+    : fitMode === 'fit' ? 'The whole video fits in the frame, with a blurred copy above and below.'
+      : 'Move the frame on the video by dragging it, or with the arrow keys.';
+}
+$('vert').onchange = () => { vert = $('vert').checked; shapeUi(); layoutCrop(); draw(); if (vert && fitMode === 'fill') $('crop').focus(); };
+document.querySelectorAll('#fitSeg button').forEach((x) => x.onclick = () => {
+  fitMode = x.dataset.m; shapeUi(); layoutCrop(); draw(); if (fitMode === 'fill') $('crop').focus();
+});
+// 'Whole video' preview, redrawn every frame while it shows: blurred copy behind, the whole video on top.
+// Drawn only when something changed: each new video frame (playing or seeking), resize, mode change.
+let fitRaf = 0, fitOn0 = false;
+const fitSmall = document.createElement('canvas'); fitSmall.width = 27; fitSmall.height = 48;
+function startFitView() {
+  if (!fitRaf) fitRaf = requestAnimationFrame(() => { fitRaf = 0; drawFitView(); });
+  if (!fitOn0) { fitOn0 = true; v.requestVideoFrameCallback(onFitFrame); }
+}
+function onFitFrame() {
+  if ($('fitView').hidden) { fitOn0 = false; return; }
+  drawFitView();
+  v.requestVideoFrameCallback(onFitFrame);
+}
+function drawFitView() {
+  const cv = $('fitView'); if (cv.hidden) return;
+  const box = $('screen').getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const W = Math.round(box.width * dpr), H = Math.round(box.height * dpr);
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const ctx = cv.getContext('2d'), fb = frameBox(), vw = v.videoWidth, vh = v.videoHeight;
+  ctx.fillStyle = '#0E0F11'; ctx.fillRect(0, 0, W, H);
+  if (fb && vw && vh && v.readyState >= 2) {
+    const f = { x: fb.x * dpr, y: fb.y * dpr, w: fb.w * dpr, h: fb.h * dpr };
+    // Background: the video covering the frame, shrunk tiny then stretched (= blurred), a bit darker.
+    const k = Math.max(27 / vw, 48 / vh), sw = 27 / k, sh = 48 / k;
+    fitSmall.getContext('2d').drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, 27, 48);
+    ctx.save(); ctx.beginPath(); ctx.rect(f.x, f.y, f.w, f.h); ctx.clip();
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.filter = 'blur(' + Math.max(2, Math.round(f.w * 0.04)) + 'px) brightness(0.88)'; // about as soft as the export
+    ctx.drawImage(fitSmall, f.x - 8 * dpr, f.y - 8 * dpr, f.w + 16 * dpr, f.h + 16 * dpr);
+    ctx.filter = 'none';
+    // The whole video, as wide as the frame (or as tall, for tall videos), in the middle.
+    const s = Math.min(f.w / vw, f.h / vh), w = vw * s, h = vh * s;
+    ctx.drawImage(v, f.x + (f.w - w) / 2, f.y + (f.h - h) / 2, w, h);
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 1.5 * dpr;
+    ctx.strokeRect(f.x + 0.75 * dpr, f.y + 0.75 * dpr, f.w - 1.5 * dpr, f.h - 1.5 * dpr);
+  }
+}
+v.addEventListener('loadeddata', () => { if (!$('fitView').hidden) startFitView(); });
 let cropDrag = null;
 $('crop').addEventListener('pointerdown', (e) => { const b = cropBox(); if (!b) return; cropDrag = { x: e.clientX, from: cropX, free: b.free }; $('crop').setPointerCapture(e.pointerId); });
 $('crop').addEventListener('pointermove', (e) => {
@@ -301,16 +362,27 @@ const segPick = (segId, attr, fn) => document.querySelectorAll(`#${segId} button
 segPick('speedSeg', 's', (s) => { speed = Number(s); draw(); });
 segPick('posSeg', 'p', (p) => { capPos = p; drawCaption(); });
 segPick('sizeSeg', 'z', (z) => { capSize = z; drawCaption(); });
+// How much a caption must shrink to fit on one line (90% of the frame width), measured in the
+// export's font (Arial Bold). The export gets the same factor, so both show the same.
+const capCanvas = document.createElement('canvas').getContext('2d');
+function capShrink(text, size, width) {
+  if (!text || !(width > 0)) return 1;
+  capCanvas.font = `800 ${size}px Arial`;
+  const w = capCanvas.measureText(text).width;
+  return w > width * 0.9 ? Math.max(0.02, (width * 0.9) / w) : 1; // 0.9: room for the outline
+}
+let capFit = 1;
 function drawCaption() {
-  const c = $('capPreview'); c.textContent = $('capText').value.trim();
+  const c = $('capPreview'); c.textContent = $('capText').value.trim().slice(0, 200).replace(/\s+/g, ' ');
   $('textOn').textContent = c.textContent ? 'On' : '';
   const div = { s: 18, m: 12, l: 8 }[capSize];
   // Placed inside the picture (or the 9:16 frame), like the export, not in black bars.
-  const b = vert ? cropBox() : null, r = b || shownRect();
+  const b = frameBox(), r = b || shownRect();
   const boxH = $('screen').getBoundingClientRect().height || 300;
   const p = r || { x: 0, y: 0, w: $('screen').getBoundingClientRect().width, h: boxH };
   const size = b ? b.w / (div * 0.75) : p.h / div; // a tall frame sizes text by its width
-  Object.assign(c.style, { left: p.x + 'px', right: 'auto', width: p.w + 'px', fontSize: size + 'px' });
+  capFit = capShrink(c.textContent, size, p.w);
+  Object.assign(c.style, { left: p.x + 'px', right: 'auto', width: p.w + 'px', fontSize: (size * capFit) + 'px' });
   c.style.top = capPos === 'top' ? (p.y + p.h * 0.07) + 'px' : '';
   c.style.bottom = capPos === 'bottom' ? (boxH - p.y - p.h + p.h * 0.08) + 'px' : '';
 }
@@ -345,14 +417,15 @@ async function doExport() {
   expState('run', targetMB ? `Making it fit in ${targetMB} MB…` : 'Your graphics card is doing the work.');
   const tracks = audios.length ? audios.map((a) => ({ index: a.index, vol: a.vol, on: a.on }))
     : clipHasSound() ? [{ index: 0, vol: mainTrack.vol, on: mainTrack.on }] : []; // no sound in the clip -> export video only
-  const text = $('capText').value.trim();
+  drawCaption(); // capFit for the frame being exported
+  const text = $('capText').value.trim().slice(0, 200).replace(/\s+/g, ' ');
   const sentLen = finalLen(inT, outT); // what this export is for, even if you trim while it runs
   try {
     const r = await busted.editorExport({
       name: $('outName').value, duration: dur, start: inT, end: outT,
       slow: slow ? { from: slow.from, to: slow.to, speed } : null,
-      text: text ? { value: text, pos: capPos, size: capSize } : null, tracks, targetMB,
-      crop: vert ? { x: cropX } : null,
+      text: text ? { value: text, pos: capPos, size: capSize, fit: capFit } : null, tracks, targetMB,
+      crop: vert ? { x: cropX, mode: fitMode } : null,
     });
     lastOut = r.out;
     expState('ok', `<b class="ok">Saved</b> to Edits · ${fmtS(r.duration)} long. Your original video is unchanged.`);
